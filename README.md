@@ -22,8 +22,8 @@
 - [Architecture](#architecture)
 - [Modules & Capabilities](#modules--capabilities)
 - [Getting Started](#getting-started)
-- [Database Configuration](#database-configuration)
-- [Default Accounts](#default-accounts)
+- [Database Configuration & Cross-DB Restore](#database-configuration--cross-db-restore)
+- [Initial Administrator Setup](#initial-administrator-setup)
 - [Project Structure](#project-structure)
 - [API Endpoints](#api-endpoints)
 - [Testing & Quality Checks](#testing--quality-checks)
@@ -113,26 +113,21 @@ python -m venv backend/.venv
 pip install -r backend/requirements.txt
 ```
 
-### 3. Configure Environment
+### 3. Configuration (No `.env` Required)
 
-Copy the example environment file to `backend/.env` and customize values as needed:
+QIN works out of the box **without a `.env` file**. Runtime database settings and an auto-generated `secret_key` are stored in `backend/qin_config.json`, configured automatically through the **Web UI Setup Wizard** (`/setup`) or the CLI launchers (`start.bat` / `start.sh`).
 
-```bash
-cp backend/.env.example backend/.env
-```
-
-> [!NOTE]
-> If `backend/.env` is omitted, QIN automatically defaults to a local SQLite database at `backend/qin.db`.
+*(Optional)* If you still prefer environment overrides, you can copy `backend/.env.example` to `backend/.env`.
 
 <details>
-<summary>Key Environment Variables (from <code>backend/.env.example</code>)</summary>
+<summary>Optional Environment Variables (from <code>backend/.env.example</code>)</summary>
 
 | Variable | Default / Example | Purpose |
 | :--- | :--- | :--- |
 | `HOST` / `PORT` | `0.0.0.0` / `3010` | ASGI bind host and port |
-| `SECRET_KEY` | `replace-with-...` | Session & JWT signing secret |
-| `DATABASE_URL` | `sqlite:///./backend/qin.db` | SQLAlchemy connection string |
-| `TESSERACT_CMD` | `C:/Program Files/Tesseract-OCR/tesseract.exe` | Path to Tesseract binary |
+| `SECRET_KEY` | Auto-generated in `backend/qin_config.json` | Session & JWT signing secret |
+| `DATABASE_URL` | Managed via UI Setup Wizard / `qin_config.json` | SQLAlchemy connection string |
+| `TESSERACT_CMD` | Auto-detected via `PATH` | Path to Tesseract binary |
 | `PDF_EXTRACTION_DEFAULT_MODE` | `auto_consensus` | Multi-engine PDF extraction strategy |
 | `CORS_ORIGINS` | `["http://localhost:5173","http://localhost:3010"]` | Allowed frontend dev/prod origins |
 
@@ -142,7 +137,7 @@ cp backend/.env.example backend/.env
 
 #### Option A: Windows Interactive Launcher
 
-Double-click or run [`start.bat`](./start.bat). It launches the unified server on `http://localhost:3010`, opens your browser to the **Web UI Setup Wizard** (to choose SQLite, JSON Store, or PostgreSQL and create your Administrator account with no `.env` required), and supports fresh-start resets and diagnostics.
+Double-click or run [`start.bat`](./start.bat). It launches the unified server on `http://localhost:3010`, opens your browser automatically to the **Web UI Setup Wizard** (`/setup`), and includes options for CLI DB setup, fresh-start resets, frontend rebuilds, and system diagnostics.
 
 #### Option B: Linux Installer & Interactive Launcher
 
@@ -162,22 +157,25 @@ For headless servers or `systemd` background deployment:
 ./start.sh --serve
 ```
 
-#### Option C: Production / Unified Mode
+#### Option C: Direct Terminal Launch (Unified Production Mode)
 
 ```bash
 npm run build
-npm run start
+python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 3010
 ```
 
-Open **`http://localhost:3010`** in your browser.
+Open **`http://localhost:3010`** in your browser. On a fresh installation, QIN automatically opens **`/setup`** so you can select your database engine and create your Administrator account.
 
-#### Option C: Development HMR Mode
+#### Option D: Development HMR Mode
 
 Run the FastAPI backend and Vite dev server (`http://localhost:5173`, proxying `/api/*` to `http://localhost:3010` via [`vite.config.ts`](./vite.config.ts)) in two terminals:
 
 ```bash
 # Terminal 1 — FastAPI backend with auto-reload (port 3010)
-npm run server
+# Windows:
+backend\start_backend.bat
+# Linux / macOS:
+./backend/start_backend.sh
 
 # Terminal 2 — Vite React dev server (port 5173)
 npm run dev
@@ -185,33 +183,28 @@ npm run dev
 
 ---
 
-## Database Configuration
+## Database Configuration & Cross-DB Restore
 
-You can configure `DATABASE_URL` directly in `backend/.env` or interactively using [`start.bat`](./start.bat) (Windows):
+QIN supports **three storage engines**, selectable from the **Web UI Setup Wizard (`/setup`)** or CLI launchers:
 
-| Engine | `DATABASE_URL` Format | Additional Driver |
+| Engine | Storage Location / Format | Notes |
 | :--- | :--- | :--- |
-| **SQLite** *(Default)* | `sqlite:///./backend/qin.db` | Built into Python |
-| **PostgreSQL** | `postgresql+psycopg2://<user>:<pass>@<host>:5432/<db>` | `psycopg2-binary` *(included in requirements)* |
-| **MySQL / MariaDB** | `mysql+pymysql://<user>:<pass>@<host>:3306/<db>` | `pip install pymysql` |
-| **Microsoft SQL Server** | `mssql+pyodbc://<user>:<pass>@<host>:1433/<db>?driver=ODBC+Driver+17+for+SQL+Server` | `pip install pyodbc` + MS ODBC Driver |
+| **SQLite** *(Default)* | `backend/qin.db` (configurable) | Zero-config single-file relational database |
+| **JSON Store** | `backend/data/qin_json_db.json` | Portable human-readable JSON file, atomically synced on every commit |
+| **PostgreSQL** | `postgresql+psycopg2://<user>:<pass>@<host>:5432/<db>` | Enterprise multi-user DB (`CREATE DATABASE` supported automatically) |
 
 > [!TIP]
-> On startup, QIN validates the database connection and automatically creates/migrates required tables (`Base.metadata.create_all` plus vendor and document migrations).
+> **Cross-Database Backup & Restore:** Full backups exported from **SQLite**, **JSON Store**, or **PostgreSQL** (`.json` snapshots via **Admin Studio → System Health & Backups** or `/setup`) can be restored into any other supported engine, including automatic PostgreSQL sequence synchronization.
 
 ---
 
-## Default Accounts
+## Initial Administrator Setup
 
-On initial database bootstrap (`backend/app/main.py`), two starter accounts are seeded if missing:
+QIN ships as a **clean, fresh installation** with **no hardcoded accounts and no sample/test data**:
 
-| Role | Username | Email | Password |
-| :--- | :--- | :--- | :--- |
-| **System Administrator** | `admin` | `admin@quotation.local` | `ChangeMe123!` |
-| **Engineer** | `engineer` | `engineer@company.com` | `Engineer123!` |
-
-> [!IMPORTANT]
-> Change both default passwords via `/profile` or `/admin` immediately after deployment on shared or production networks.
+1. Start the server and open **`http://localhost:3010`** (automatically redirects to `/setup` when unconfigured).
+2. **Step 1 (Database):** Select **SQLite**, **JSON Store**, or **PostgreSQL**, test the connection, and click **Initialize Database** to create the schema and structural search-filter metadata.
+3. **Step 2 (Administrator):** Enter your custom Administrator **Full Name**, **Username**, **Email**, and **Password** (or upload an existing `.json` backup to restore your data and users).
 
 ---
 
@@ -223,28 +216,31 @@ On initial database bootstrap (`backend/app/main.py`), two starter accounts are 
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── router.py              # Aggregated /api/v1 & legacy /api routes
-│   │   │   └── routes/                # Modular FastAPI route handlers
-│   │   ├── core/                      # Settings, security, RBAC permissions, logging
-│   │   ├── db/                        # Engine/session setup & baseline JSON seeders
+│   │   │   └── routes/                # Modular FastAPI routes (incl. setup.py)
+│   │   ├── core/                      # Runtime config (qin_config.json), security, RBAC
+│   │   ├── db/                        # 3-engine DB manager, clean bootstrap & reset helpers
 │   │   ├── models/                    # SQLAlchemy ORM models
 │   │   ├── schemas/                   # Pydantic request/response contracts
-│   │   ├── services/                  # Business logic, Excel import, multi-engine OCR
+│   │   ├── services/                  # Business logic, cross-DB backup, multi-engine OCR
 │   │   └── main.py                    # FastAPI app lifespan, CORS & SPA static serving
-│   ├── data/                          # Seed datasets & JSON backup snapshots
+│   ├── data/                          # Runtime JSON DB & backup snapshots (gitignored)
 │   ├── migrations/                    # Alembic schema migration scripts
 │   ├── tests/                         # Pytest test suite
-│   ├── .env.example                   # Environment template
-│   └── requirements.txt               # Python package requirements
+│   ├── requirements.txt               # Python package requirements
+│   ├── start_backend.bat              # Windows backend dev launcher
+│   └── start_backend.sh               # Linux backend dev launcher
+├── deploy/
+│   └── qin.service                    # systemd unit template for Linux servers
 ├── src/
-│   ├── api/                           # Typed API client & endpoint wrappers
+│   ├── api/                           # Typed API client & endpoint wrappers (incl. setupApi)
 │   ├── components/                    # Layout shell, UI primitives, 3D orb & modals
 │   ├── context/                       # Auth, Cart, Theme, and Toast React contexts
 │   ├── lib/                           # Price intelligence, validity logic, Excel/print utils
-│   └── pages/                         # Routed SPA pages
-├── index.html
+│   └── pages/                         # Routed SPA pages (incl. SetupWizard.tsx)
+├── install_linux.sh                   # Automated Linux installer (apt / dnf / yum / pacman)
 ├── package.json                       # Scripts & frontend dependencies
-├── start.bat                          # Interactive Windows DB configurator & launcher
-├── tsconfig.app.json
+├── start.bat                          # Interactive Windows launcher & diagnostics
+├── start.sh                           # Interactive/headless Linux launcher
 └── vite.config.ts                     # Vite build & /api proxy configuration
 ```
 
@@ -260,6 +256,7 @@ Once running, interactive OpenAPI documentation is available at:
 <details>
 <summary>Backend API Route Modules (<code>backend/app/api/routes/</code>)</summary>
 
+- `setup.py` — First-time setup status, DB connection testing/configuration (SQLite/JSON/PostgreSQL), admin creation & cross-DB restore
 - `auth.py` — Login, logout, session verification (`/api/me`), project context binding
 - `users.py` — User CRUD & module/action RBAC permissions
 - `dashboard.py` — Summary statistics & chart aggregations
