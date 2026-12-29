@@ -1,0 +1,14 @@
+[Unit]
+Description=Quotation Intelligence System (QIN)
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/opt/qin
+ExecStart=/opt/qin/backend/.venv/bin/python -m uvicorn app.main:app --app-dir /opt/qin/backend --host 0.0.0.0 --port 3010
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
